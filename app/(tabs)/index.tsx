@@ -1,97 +1,187 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { eliminarMedicamento, initDB, obtenerMedicamentos } from '../../src/database/db';
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { useMemo } from 'react';
+import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AvisoPermisos } from '../../src/components/AvisoPermisos';
+import { TarjetaMedicamento } from '../../src/components/TarjetaMedicamento';
+import { Boton, EstadoVacio } from '../../src/components/ui';
+import { eliminarMedicamento } from '../../src/data/db';
+import { capitalizar, desdeClave, formatoLargo, tiempoRestante } from '../../src/domain/fechas';
+import { claveToma, estadoTratamiento, proximasTomas, tomasDelDia } from '../../src/domain/horario';
+import type { Medicamento } from '../../src/domain/tipos';
+import { useAhora, useHoy } from '../../src/hooks/useHoy';
+import { useMedicamentos, useTomasRegistradas } from '../../src/hooks/useMedicamentos';
+import { alpha, colors, font, radius, shadow, spacing } from '../../src/theme';
 
-export default function HomeScreen() {
-  const [dbLista, setDbLista] = useState(false);
-  const [medicamentos, setMedicamentos] = useState<any[]>([]);
+export default function Inicio() {
+  const hoy = useHoy();
+  const ahora = useAhora();
+  const { meds, cargando } = useMedicamentos();
+  const tomadas = useTomasRegistradas(hoy, hoy);
+  const fechaHoy = desdeClave(hoy);
 
-  useEffect(() => {
-    const setupDatabase = async () => {
-      await initDB();
-      setDbLista(true);
-    };
-    setupDatabase();
-  }, []);
+  // Activos primero, finalizados al final
+  const ordenados = useMemo(() => {
+    const peso = (m: Medicamento) => (estadoTratamiento(m, fechaHoy).tipo === 'finalizado' ? 1 : 0);
+    return [...meds].sort((a, b) => peso(a) - peso(b));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meds, hoy]);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (dbLista) cargarDatos();
-    }, [dbLista])
-  );
+  const tomasHoy = useMemo(() => tomasDelDia(meds, fechaHoy), [meds, hoy]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hechasHoy = tomasHoy.filter((t) => tomadas.has(claveToma(t.medicamento.id, t.fecha, t.hora))).length;
+  const proxima = useMemo(() => proximasTomas(meds, ahora, 8, 1)[0], [meds, ahora]);
 
-  const cargarDatos = async () => {
-    const datos = await obtenerMedicamentos();
-    setMedicamentos(datos);
-  };
-
-  const confirmarEliminacion = (id: number, nombre: string) => {
-    Alert.alert("Eliminar Medicamento", `¿Estás seguro de que deseas eliminar ${nombre}?`, [
-      { text: "Cancelar", style: "cancel" },
-      { text: "Sí, eliminar", style: "destructive", onPress: async () => { await eliminarMedicamento(id); cargarDatos(); } }
+  const confirmarEliminar = (m: Medicamento) =>
+    Alert.alert('Eliminar medicamento', `¿Seguro que quieres eliminar "${m.nombre}"? También se cancelarán sus alarmas.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Eliminar', style: 'destructive', onPress: () => eliminarMedicamento(m.id) },
     ]);
-  };
 
-  const renderItem = ({ item }: { item: any }) => (
-    <View style={styles.tarjeta}>
-      <Text style={styles.tarjetaTitulo}>{item.nombre}</Text>
-      <Text style={styles.tarjetaTexto}>🗓 Días: {item.dias_consumo} (Por {item.periodo} días)</Text>
-      <Text style={styles.tarjetaTexto}>⏱ Frecuencia: Cada {item.intervalo_horas}h (Inicia a las {item.hora_inicio}:00)</Text>
-      {item.descripcion ? <Text style={styles.tarjetaDesc}>{item.descripcion}</Text> : null}
-      
-      <View style={styles.accionesContainer}>
-        <TouchableOpacity 
-          style={styles.botonAccion}
-          onPress={() => router.push({
-            pathname: '/add',
-            params: {
-              id: item.id, nombre: item.nombre, periodo: item.periodo, 
-              dias_consumo: item.dias_consumo, intervalo_horas: item.intervalo_horas, 
-              hora_inicio: item.hora_inicio, descripcion: item.descripcion || '',
-              fecha_creacion: item.fecha_creacion // Mantenemos la fecha original
-            }
-          })}
-        >
-          <Text style={styles.textoAccionModificar}>Modificar</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity style={styles.botonAccion} onPress={() => confirmarEliminacion(item.id, item.nombre)}>
-          <Text style={styles.textoAccionEliminar}>Eliminar</Text>
-        </TouchableOpacity>
-      </View>
+  const irNuevo = () => router.push('/medicamento/nuevo');
+
+  const cabecera = (
+    <View>
+      <Text style={styles.saludo}>Hola 👋</Text>
+      <Text style={font.h1}>{capitalizar(formatoLargo(fechaHoy))}</Text>
+      <AvisoPermisos />
+
+      {meds.length > 0 ? (
+        <>
+          <View style={styles.hero}>
+            <View style={styles.heroIcono}>
+              <Ionicons name="alarm" size={26} color={colors.white} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.heroEtiqueta}>PRÓXIMA TOMA</Text>
+              {proxima ? (
+                <>
+                  <Text style={styles.heroTitulo} numberOfLines={1}>
+                    {proxima.medicamento.nombre}
+                  </Text>
+                  <Text style={styles.heroTexto}>
+                    {proxima.hora} · {tiempoRestante(ahora, proxima.cuando)}
+                    {proxima.medicamento.dosis ? ` · ${proxima.medicamento.dosis}` : ''}
+                  </Text>
+                </>
+              ) : (
+                <Text style={styles.heroTitulo}>Sin tomas próximas</Text>
+              )}
+            </View>
+          </View>
+
+          <Pressable style={styles.progreso} onPress={() => router.push('/calendario')}>
+            <View style={{ flex: 1 }}>
+              <Text style={font.h3}>Hoy</Text>
+              <Text style={font.small}>
+                {tomasHoy.length === 0 ? 'No tienes tomas programadas hoy' : `${hechasHoy} de ${tomasHoy.length} tomas registradas`}
+              </Text>
+              {tomasHoy.length > 0 ? (
+                <View style={styles.barra}>
+                  <View style={[styles.barraRelleno, { width: `${(hechasHoy / tomasHoy.length) * 100}%` }]} />
+                </View>
+              ) : null}
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.textSoft} />
+          </Pressable>
+
+          <Text style={[font.h2, { marginTop: spacing.xl, marginBottom: spacing.md }]}>
+            Mis medicamentos <Text style={{ color: colors.textSoft }}>({meds.length})</Text>
+          </Text>
+        </>
+      ) : null}
     </View>
   );
 
-  if (!dbLista) return <View style={styles.container}><Text>Cargando base de datos...</Text></View>;
+  if (cargando) {
+    return (
+      <View style={styles.centro}>
+        <ActivityIndicator color={colors.primary} />
+      </View>
+    );
+  }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.titulo}>Mis Medicamentos</Text>
-      {medicamentos.length === 0 ? (
-        <View style={styles.listaVacia}><Text style={styles.textoVacio}>Aún no tienes medicamentos agendados.</Text></View>
-      ) : (
-        <FlatList data={medicamentos} keyExtractor={(item) => item.id.toString()} renderItem={renderItem} contentContainerStyle={{ paddingBottom: 20 }} showsVerticalScrollIndicator={false} />
-      )}
-      <View style={styles.botonContainer}>
-        <Button title="+ Añadir Medicamento" onPress={() => router.push('/add')} color="#4CAF50" />
-      </View>
-    </View>
+    <SafeAreaView style={styles.pantalla} edges={['top']}>
+      <FlatList
+        data={ordenados}
+        keyExtractor={(m) => String(m.id)}
+        contentContainerStyle={styles.lista}
+        ListHeaderComponent={cabecera}
+        renderItem={({ item }) => (
+          <TarjetaMedicamento
+            med={item}
+            hoy={fechaHoy}
+            onVer={() => router.push({ pathname: '/medicamento/[id]', params: { id: String(item.id) } })}
+            onEditar={() => router.push({ pathname: '/medicamento/[id]/editar', params: { id: String(item.id) } })}
+            onEliminar={() => confirmarEliminar(item)}
+          />
+        )}
+        ListEmptyComponent={
+          <EstadoVacio icono="medkit-outline" titulo="Aún no tienes medicamentos" texto="Agrega tu primer medicamento y te avisaremos a la hora de cada toma.">
+            <Boton titulo="Agregar medicamento" icono="add-circle" onPress={irNuevo} />
+          </EstadoVacio>
+        }
+        ListFooterComponent={
+          meds.length > 0 ? (
+            <Pressable style={({ pressed }) => [styles.agregar, pressed && { opacity: 0.7 }]} onPress={irNuevo}>
+              <View style={styles.agregarIcono}>
+                <Ionicons name="add" size={24} color={colors.primary} />
+              </View>
+              <View>
+                <Text style={[font.h3, { color: colors.primaryDark }]}>Agregar medicamento nuevo</Text>
+                <Text style={font.small}>Nombre, periodo, días y horarios</Text>
+              </View>
+            </Pressable>
+          ) : null
+        }
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f5', padding: 20 },
-  titulo: { fontSize: 24, fontWeight: 'bold', marginTop: 40, marginBottom: 20, textAlign: 'center', color: '#333' },
-  listaVacia: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  textoVacio: { fontSize: 16, color: '#666', fontStyle: 'italic' },
-  botonContainer: { marginTop: 10, marginBottom: 10 },
-  tarjeta: { backgroundColor: '#fff', borderRadius: 10, padding: 15, marginBottom: 15, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4, elevation: 3 },
-  tarjetaTitulo: { fontSize: 18, fontWeight: 'bold', color: '#2196F3', marginBottom: 5 },
-  tarjetaTexto: { fontSize: 14, color: '#555', marginBottom: 3 },
-  tarjetaDesc: { fontSize: 13, color: '#888', fontStyle: 'italic', marginTop: 5 },
-  accionesContainer: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 10, borderTopWidth: 1, borderTopColor: '#eee', paddingTop: 10 },
-  botonAccion: { marginLeft: 15 },
-  textoAccionModificar: { color: '#FF9800', fontWeight: 'bold' },
-  textoAccionEliminar: { color: '#F44336', fontWeight: 'bold' }
+  pantalla: { flex: 1, backgroundColor: colors.background },
+  centro: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
+  lista: { padding: spacing.lg, paddingBottom: spacing.xxl * 2 },
+  saludo: { fontSize: 15, color: colors.textMuted, marginTop: spacing.sm, marginBottom: 2 },
+  hero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.primary,
+    borderRadius: radius.xl,
+    padding: spacing.xl,
+    marginTop: spacing.xl,
+    ...shadow,
+    shadowOpacity: 0.18,
+  },
+  heroIcono: { width: 52, height: 52, borderRadius: 16, backgroundColor: alpha('#FFFFFF', 0.18), alignItems: 'center', justifyContent: 'center' },
+  heroEtiqueta: { color: alpha('#FFFFFF', 0.75), fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  heroTitulo: { color: colors.white, fontSize: 20, fontWeight: '800', marginTop: 2 },
+  heroTexto: { color: alpha('#FFFFFF', 0.9), fontSize: 14, marginTop: 2 },
+  progreso: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    marginTop: spacing.md,
+    ...shadow,
+  },
+  barra: { height: 8, backgroundColor: colors.primarySoft, borderRadius: 4, marginTop: spacing.sm, overflow: 'hidden' },
+  barraRelleno: { height: '100%', backgroundColor: colors.success, borderRadius: 4 },
+  agregar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.primary,
+    backgroundColor: alpha(colors.primary, 0.04),
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    marginTop: spacing.xs,
+  },
+  agregarIcono: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
 });
