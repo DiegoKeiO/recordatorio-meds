@@ -1,23 +1,49 @@
 // Acceso a datos con expo-sqlite (base local en el teléfono).
 import * as SQLite from 'expo-sqlite';
+import { AJUSTES_POR_DEFECTO, type Ajustes } from '../domain/ajustes';
 import type { Medicamento, MedicamentoInput } from '../domain/tipos';
 
 const DB_NAME = 'recordatorio-meds.db';
-const VERSION_ACTUAL = 1;
+const VERSION_ACTUAL = 2;
 
 let conexion: Promise<SQLite.SQLiteDatabase> | null = null;
 
 /** Conexión única y migraciones (se ejecutan una sola vez). */
 export function getDB(): Promise<SQLite.SQLiteDatabase> {
   if (!conexion) {
-    conexion = (async () => {
+    const intento = (async () => {
+      console.log('[db] abriendo base de datos…');
       const db = await SQLite.openDatabaseAsync(DB_NAME);
-      await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+      console.log('[db] abierta, configurando…');
+      await db.execAsync('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+      await db.execAsync('PRAGMA journal_mode = WAL;');
       await migrar(db);
+      console.log('[db] lista');
       return db;
     })();
+    // Si algo falla o se queda colgado, se descarta para poder reintentar.
+    conexion = conTiempoLimite(intento, 10000, 'abrir la base de datos').catch((e) => {
+      conexion = null;
+      throw e;
+    });
   }
   return conexion;
+}
+
+function conTiempoLimite<T>(p: Promise<T>, ms: number, que: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`Tiempo de espera agotado al ${que} (${ms / 1000} s)`)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
 }
 
 async function migrar(db: SQLite.SQLiteDatabase) {
@@ -49,7 +75,9 @@ async function migrar(db: SQLite.SQLiteDatabase) {
       );
     `);
   }
-  // Futuras migraciones: if (version < 2) { ALTER TABLE ... }
+  if (version < 2) {
+    await db.execAsync(`CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);`);
+  }
   await db.execAsync(`PRAGMA user_version = ${VERSION_ACTUAL}`);
 }
 
@@ -159,4 +187,32 @@ export async function tomasRegistradas(desde: string, hasta: string): Promise<Se
     [desde, hasta],
   );
   return new Set(filas.map((f) => `${f.medicamento_id}|${f.fecha}|${f.hora}`));
+}
+
+// ---- Ajustes de la app (se guardan como JSON en una sola fila) ----
+const oyentesAjustes = new Set<Oyente>();
+export function suscribirAjustes(fn: Oyente) {
+  oyentesAjustes.add(fn);
+  return () => {
+    oyentesAjustes.delete(fn);
+  };
+}
+
+export async function leerAjustes(): Promise<Ajustes> {
+  const db = await getDB();
+  const f = await db.getFirstAsync<{ valor: string }>("SELECT valor FROM ajustes WHERE clave = 'app'");
+  if (!f) return { ...AJUSTES_POR_DEFECTO };
+  try {
+    return { ...AJUSTES_POR_DEFECTO, ...JSON.parse(f.valor) };
+  } catch {
+    return { ...AJUSTES_POR_DEFECTO };
+  }
+}
+
+export async function guardarAjustes(cambios: Partial<Ajustes>): Promise<Ajustes> {
+  const db = await getDB();
+  const nuevos = { ...(await leerAjustes()), ...cambios };
+  await db.runAsync("INSERT OR REPLACE INTO ajustes (clave, valor) VALUES ('app', ?)", [JSON.stringify(nuevos)]);
+  oyentesAjustes.forEach((fn) => fn());
+  return nuevos;
 }

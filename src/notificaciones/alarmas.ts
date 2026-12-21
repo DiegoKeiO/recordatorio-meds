@@ -6,7 +6,6 @@ import * as android from './android';
 import * as ios from './ios';
 
 export type { DatosAlarma, ProblemaPermiso } from './comun';
-export { ALARMA_DURACION_MS, POSPONER_MIN } from './comun';
 
 const impl = Platform.OS === 'android' ? android : ios;
 const esWeb = Platform.OS === 'web';
@@ -15,7 +14,8 @@ export const esAndroid = Platform.OS === 'android';
 
 export const configurarNotificaciones = () => (esWeb ? Promise.resolve(true) : impl.configurar());
 export const reprogramarAlarmas = () => (esWeb ? Promise.resolve(0) : impl.reprogramar());
-export const alarmaDePrueba = (segundos = 5, medicamentoId?: number) => impl.prueba(segundos, medicamentoId);
+export const alarmaDePrueba = (segundos = 10, medicamentoIds: number[] = []) => impl.prueba(segundos, medicamentoIds);
+export const aplicarAjustesAlarma = () => (esWeb ? Promise.resolve() : impl.aplicarAjustes());
 export const aceptarAlarma = impl.aceptar;
 export const posponerAlarma = impl.posponer;
 export const detenerAlarma = impl.detener;

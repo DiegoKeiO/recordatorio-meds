@@ -56,14 +56,18 @@
         {
           "color": "#0F766E",
           "sounds": [
-            "./assets/sounds/alarma.wav"
+            "./assets/sounds/alarma.wav",
+            "./assets/sounds/alarma_clasica.wav",
+            "./assets/sounds/alarma_suave.wav",
+            "./assets/sounds/alarma_intensa.wav"
           ]
         }
       ],
       "expo-audio",
       "@react-native-community/datetimepicker",
       "react-native-notify-kit",
-      "./plugins/withPantallaBloqueo"
+      "./plugins/withPantallaBloqueo",
+      "expo-background-task"
     ],
     "experiments": {
       "typedRoutes": true,

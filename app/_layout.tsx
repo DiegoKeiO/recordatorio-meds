@@ -2,9 +2,10 @@ import { DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { router, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, Text, View } from 'react-native';
 import { getDB, suscribirCambios } from '../src/data/db';
 import { configurarNotificaciones, escucharAlarmas, reprogramarAlarmas } from '../src/notificaciones/alarmas';
+import { registrarTareaDiaria } from '../src/notificaciones/segundoPlano';
 import { colors } from '../src/theme';
 
 const tema = {
@@ -14,22 +15,33 @@ const tema = {
 
 export default function RootLayout() {
   const [listo, setListo] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [intento, setIntento] = useState(0);
   const ultimaAlarma = useRef<string | null>(null);
 
-  // 1) Base de datos + permisos + alarmas
   useEffect(() => {
-    (async () => {
-      await getDB();
-      setListo(true);
-      await configurarNotificaciones();
-      await reprogramarAlarmas();
-    })().catch((e) => {
-      console.error('Error al iniciar la app', e);
-      setListo(true);
-    });
-  }, []);
+    setError(null);
+    getDB()
+      .then(() => setListo(true))
+      .catch((e) => {
+        console.error('Error al abrir la base de datos', e);
+        setError(String(e?.message ?? e));
+      });
+  }, [intento]);
 
-  // 2) Reprogramar al volver a primer plano y cada vez que cambian los datos
+  useEffect(() => {
+    if (!listo) return;
+    (async () => {
+      console.log('[inicio] permisos…');
+      await configurarNotificaciones();
+      console.log('[inicio] reprogramando alarmas…');
+      const n = await reprogramarAlarmas();
+      console.log(`[inicio] ${n} alarmas programadas`);
+      await registrarTareaDiaria();
+      console.log('[inicio] tarea diaria registrada');
+    })().catch((e) => console.error('Error al configurar las alarmas', e));
+  }, [listo]);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') reprogramarAlarmas().catch(console.error);
@@ -41,17 +53,16 @@ export default function RootLayout() {
     };
   }, []);
 
-  // 3) Abrir la pantalla de alarma cuando suena una (o al abrir la app desde ella)
   useEffect(() => {
     if (!listo) return;
     return escucharAlarmas((d) => {
-      const clave = d.notifId ?? `${d.medicamentoId}|${d.fecha}|${d.hora}`;
+      const clave = d.notifId ?? `${d.medicamentoIds.join(',')}|${d.fecha}|${d.hora}`;
       if (ultimaAlarma.current === clave) return;
       ultimaAlarma.current = clave;
       router.push({
         pathname: '/alarma',
         params: {
-          medicamentoId: String(d.medicamentoId),
+          medicamentoIds: d.medicamentoIds.join(','),
           fecha: d.fecha,
           hora: d.hora,
           prueba: d.prueba ? '1' : '0',
@@ -63,8 +74,22 @@ export default function RootLayout() {
 
   if (!listo) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background }}>
-        <ActivityIndicator size="large" color={colors.primary} />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background, padding: 24 }}>
+        {error ? (
+          <>
+            <Text style={{ fontSize: 18, fontWeight: '700', color: colors.text, textAlign: 'center' }}>No se pudo iniciar la app</Text>
+            <Text selectable style={{ fontSize: 13, color: colors.textMuted, textAlign: 'center', marginVertical: 12 }}>
+              {error}
+            </Text>
+            <Pressable
+              onPress={() => setIntento((n) => n + 1)}
+              style={{ backgroundColor: colors.primary, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12 }}>
+              <Text style={{ color: colors.white, fontWeight: '700' }}>Reintentar</Text>
+            </Pressable>
+          </>
+        ) : (
+          <ActivityIndicator size="large" color={colors.primary} />
+        )}
       </View>
     );
   }

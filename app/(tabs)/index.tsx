@@ -21,14 +21,12 @@ export default function Inicio() {
   const tomadas = useTomasRegistradas(hoy, hoy);
   const fechaHoy = desdeClave(hoy);
 
-  // Activos primero, finalizados al final
   const ordenados = useMemo(() => {
     const peso = (m: Medicamento) => (estadoTratamiento(m, fechaHoy).tipo === 'finalizado' ? 1 : 0);
     return [...meds].sort((a, b) => peso(a) - peso(b));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meds, hoy]);
 
-  const tomasHoy = useMemo(() => tomasDelDia(meds, fechaHoy), [meds, hoy]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tomasHoy = useMemo(() => tomasDelDia(meds, fechaHoy), [meds, hoy]);
   const hechasHoy = tomasHoy.filter((t) => tomadas.has(claveToma(t.medicamento.id, t.fecha, t.hora))).length;
   const proxima = useMemo(() => proximasTomas(meds, ahora, 8, 1)[0], [meds, ahora]);
 

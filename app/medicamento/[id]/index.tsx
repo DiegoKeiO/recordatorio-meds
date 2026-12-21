@@ -54,7 +54,7 @@ export default function DetalleMedicamento() {
     ]);
 
   const probar = async () => {
-    await alarmaDePrueba(10, med.id);
+    await alarmaDePrueba(10, [med.id]);
     Alert.alert('Alarma de prueba', 'Sonará en 10 segundos. Cierra la app o bloquea el teléfono para comprobar que suena igual.');
   };
 

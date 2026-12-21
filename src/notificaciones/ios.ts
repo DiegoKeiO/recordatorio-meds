@@ -2,8 +2,9 @@
 // en la app. (iOS no permite que una app suene en bucle con la app cerrada salvo
 // con AlarmKit en iOS 26+.)
 import * as Notifications from 'expo-notifications';
-import { listarMedicamentos, obtenerMedicamento, registrarToma } from '../data/db';
-import { cuerpoAlarma, leerDatos, POSPONER_MIN, tituloAlarma, tomasAProgramar, type DatosAlarma, type ProblemaPermiso } from './comun';
+import { leerAjustes, listarMedicamentos, obtenerMedicamento, registrarToma } from '../data/db';
+import type { Medicamento } from '../domain/tipos';
+import { cuerpoAlarma, gruposAProgramar, leerDatos, tituloAlarma, type DatosAlarma, type ProblemaPermiso } from './comun';
 
 const LIMITE = 60; // iOS admite 64 notificaciones pendientes
 const DIAS_VENTANA = 7;
@@ -33,43 +34,48 @@ export function reprogramar(): Promise<number> {
     for (const p of pendientes) {
       if (String(p.identifier).startsWith('toma-')) await Notifications.cancelScheduledNotificationAsync(p.identifier);
     }
+    const { tono } = await leerAjustes();
     const meds = await listarMedicamentos();
-    const tomas = await tomasAProgramar(meds, DIAS_VENTANA, LIMITE);
-    for (const t of tomas) {
-      const m = t.medicamento;
+    const grupos = await gruposAProgramar(meds, DIAS_VENTANA, LIMITE);
+    for (const g of grupos) {
       await Notifications.scheduleNotificationAsync({
-        identifier: `toma-${m.id}-${t.fecha}-${t.hora}`,
+        identifier: `toma-${g.fecha}-${g.hora}`,
         content: {
-          title: tituloAlarma(t.hora),
-          body: cuerpoAlarma(m),
-          data: { tipo: 'alarma', medicamentoId: m.id, fecha: t.fecha, hora: t.hora },
-          sound: 'alarma.wav',
+          title: tituloAlarma(g.hora, g.medicamentos.length),
+          body: cuerpoAlarma(g.medicamentos),
+          data: { tipo: 'alarma', medicamentoIds: g.medicamentos.map((m) => m.id).join(','), fecha: g.fecha, hora: g.hora },
+          sound: `${tono}.wav`,
         },
-        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: t.cuando },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: g.cuando },
       });
     }
-    return tomas.length;
+    return grupos.length;
   });
   return enCurso;
 }
 
+export async function aplicarAjustes() {
+  await reprogramar();
+}
+
 async function programarEn(segundos: number, datos: DatosAlarma, titulo: string) {
-  const med = datos.medicamentoId ? await obtenerMedicamento(datos.medicamentoId) : null;
+  const { tono } = await leerAjustes();
+  const meds = (await Promise.all(datos.medicamentoIds.map(obtenerMedicamento))).filter((m): m is Medicamento => !!m);
   await Notifications.scheduleNotificationAsync({
     content: {
       title: titulo,
-      body: med ? cuerpoAlarma(med) : 'Si ves esto, las alarmas funcionan correctamente.',
-      data: { tipo: 'alarma', medicamentoId: datos.medicamentoId, fecha: datos.fecha, hora: datos.hora, prueba: !!datos.prueba },
-      sound: 'alarma.wav',
+      body: meds.length ? cuerpoAlarma(meds) : 'Si ves esto, las alarmas funcionan correctamente.',
+      data: { tipo: 'alarma', medicamentoIds: datos.medicamentoIds.join(','), fecha: datos.fecha, hora: datos.hora, prueba: !!datos.prueba },
+      sound: `${tono}.wav`,
     },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: segundos },
   });
 }
 
-export async function prueba(segundos: number, medicamentoId?: number) {
+export async function prueba(segundos: number, medicamentoIds: number[] = []) {
   const a = new Date();
   const hora = `${String(a.getHours()).padStart(2, '0')}:${String(a.getMinutes()).padStart(2, '0')}`;
-  await programarEn(segundos, { medicamentoId: medicamentoId ?? 0, fecha: '', hora, prueba: true }, '🔔 Alarma de prueba');
+  await programarEn(segundos, { medicamentoIds, fecha: '', hora, prueba: true }, '🔔 Alarma de prueba');
 }
 
 export async function detener() {
@@ -78,12 +84,14 @@ export async function detener() {
 
 export async function posponer(datos: DatosAlarma) {
   await detener();
-  await programarEn(POSPONER_MIN * 60, datos, `⏰ Recordatorio pospuesto · ${datos.hora}`);
+  const { posponerMin } = await leerAjustes();
+  await programarEn(posponerMin * 60, datos, `⏰ Recordatorio pospuesto · ${datos.hora}`);
 }
 
 export async function aceptar(datos: DatosAlarma) {
   await detener();
-  if (!datos.prueba && datos.medicamentoId && datos.fecha) await registrarToma(datos.medicamentoId, datos.fecha, datos.hora);
+  if (datos.prueba || !datos.fecha) return;
+  for (const id of datos.medicamentoIds) await registrarToma(id, datos.fecha, datos.hora);
 }
 
 export function escuchar(abrir: (d: DatosAlarma) => void): () => void {
@@ -108,7 +116,7 @@ export async function revisarPermisos(): Promise<ProblemaPermiso[]> {
   return [
     {
       id: 'notificaciones',
-      titulo: 'Notificaciones desactivadas',
+      titulo: 'Notificaciones',
       texto: 'Sin este permiso no recibirás los avisos.',
       corregir: async () => {
         await Notifications.requestPermissionsAsync();
