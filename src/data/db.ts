@@ -1,10 +1,12 @@
 // Acceso a datos con expo-sqlite (base local en el teléfono).
 import * as SQLite from 'expo-sqlite';
 import { AJUSTES_POR_DEFECTO, type Ajustes } from '../domain/ajustes';
+import type { Forma } from '../domain/formas';
 import type { Medicamento, MedicamentoInput } from '../domain/tipos';
+import { borrarFoto } from './fotos';
 
 const DB_NAME = 'recordatorio-meds.db';
-const VERSION_ACTUAL = 2;
+const VERSION_ACTUAL = 3;
 
 let conexion: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -78,6 +80,12 @@ async function migrar(db: SQLite.SQLiteDatabase) {
   if (version < 2) {
     await db.execAsync(`CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);`);
   }
+  if (version < 3) {
+    await db.execAsync(`
+      ALTER TABLE medicamentos ADD COLUMN forma TEXT NOT NULL DEFAULT 'pastilla';
+      ALTER TABLE medicamentos ADD COLUMN foto TEXT;
+    `);
+  }
   await db.execAsync(`PRAGMA user_version = ${VERSION_ACTUAL}`);
 }
 
@@ -91,6 +99,8 @@ type FilaMed = {
   horarios: string;
   notas: string;
   color: string;
+  forma: string | null;
+  foto: string | null;
   creado_en: string;
 };
 
@@ -105,6 +115,8 @@ function aMedicamento(f: FilaMed): Medicamento {
     horarios: f.horarios ? f.horarios.split(',') : [],
     notas: f.notas,
     color: f.color,
+    forma: (f.forma as Forma) || 'pastilla',
+    foto: f.foto || null,
     creadoEn: f.creado_en,
   };
 }
@@ -138,9 +150,9 @@ export async function obtenerMedicamento(id: number): Promise<Medicamento | null
 export async function crearMedicamento(m: MedicamentoInput): Promise<number> {
   const db = await getDB();
   const r = await db.runAsync(
-    `INSERT INTO medicamentos (nombre, dosis, fecha_inicio, duracion_dias, dias_semana, horarios, notas, color, creado_en)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [m.nombre.trim(), m.dosis.trim(), m.fechaInicio, m.duracionDias, m.diasSemana.join(','), m.horarios.join(','), m.notas.trim(), m.color, new Date().toISOString()],
+    `INSERT INTO medicamentos (nombre, dosis, fecha_inicio, duracion_dias, dias_semana, horarios, notas, color, forma, foto, creado_en)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [m.nombre.trim(), m.dosis.trim(), m.fechaInicio, m.duracionDias, m.diasSemana.join(','), m.horarios.join(','), m.notas.trim(), m.color, m.forma, m.foto, new Date().toISOString()],
   );
   notificarCambio();
   return r.lastInsertRowId;
@@ -148,16 +160,20 @@ export async function crearMedicamento(m: MedicamentoInput): Promise<number> {
 
 export async function actualizarMedicamento(id: number, m: MedicamentoInput): Promise<void> {
   const db = await getDB();
+  const anterior = await obtenerMedicamento(id);
   await db.runAsync(
-    `UPDATE medicamentos SET nombre = ?, dosis = ?, fecha_inicio = ?, duracion_dias = ?, dias_semana = ?, horarios = ?, notas = ?, color = ?
+    `UPDATE medicamentos SET nombre = ?, dosis = ?, fecha_inicio = ?, duracion_dias = ?, dias_semana = ?, horarios = ?, notas = ?, color = ?, forma = ?, foto = ?
      WHERE id = ?`,
-    [m.nombre.trim(), m.dosis.trim(), m.fechaInicio, m.duracionDias, m.diasSemana.join(','), m.horarios.join(','), m.notas.trim(), m.color, id],
+    [m.nombre.trim(), m.dosis.trim(), m.fechaInicio, m.duracionDias, m.diasSemana.join(','), m.horarios.join(','), m.notas.trim(), m.color, m.forma, m.foto, id],
   );
+  if (anterior?.foto && anterior.foto !== m.foto) borrarFoto(anterior.foto);
   notificarCambio();
 }
 
 export async function eliminarMedicamento(id: number): Promise<void> {
   const db = await getDB();
+  const med = await obtenerMedicamento(id);
+  if (med?.foto) borrarFoto(med.foto);
   await db.runAsync('DELETE FROM tomas_registradas WHERE medicamento_id = ?', [id]);
   await db.runAsync('DELETE FROM medicamentos WHERE id = ?', [id]);
   notificarCambio();

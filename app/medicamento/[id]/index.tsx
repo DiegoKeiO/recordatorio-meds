@@ -2,10 +2,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { IconoMedicamento } from '../../../src/components/IconoMedicamento';
 import { Boton, Card, EstadoVacio, Etiqueta, FilaInfo } from '../../../src/components/ui';
 import { eliminarMedicamento, obtenerMedicamento, suscribirCambios } from '../../../src/data/db';
 import { capitalizar, desdeClave, DIAS_LETRA, formatoCorto, formatoLargo, tiempoRestante } from '../../../src/domain/fechas';
 import { estadoTratamiento, fechaFin, progreso, proximasTomas, resumenDias } from '../../../src/domain/horario';
+import { infoForma } from '../../../src/domain/formas';
 import type { Medicamento } from '../../../src/domain/tipos';
 import { useAhora, useHoy } from '../../../src/hooks/useHoy';
 import { alarmaDePrueba } from '../../../src/notificaciones/alarmas';
@@ -63,9 +65,7 @@ export default function DetalleMedicamento() {
       <Stack.Screen options={{ title: med.nombre }} />
       <ScrollView contentContainerStyle={styles.contenido}>
         <View style={[styles.cabecera, { backgroundColor: med.color }]}>
-          <View style={styles.cabeceraIcono}>
-            <Ionicons name="medkit" size={30} color={med.color} />
-          </View>
+          <IconoMedicamento med={med} tamano={med.foto ? 120 : 64} fondo={colors.white} style={styles.cabeceraIcono} />
           <Text style={styles.nombre}>{med.nombre}</Text>
           {med.dosis ? <Text style={styles.dosis}>{med.dosis}</Text> : null}
           <View style={styles.estado}>
@@ -79,6 +79,8 @@ export default function DetalleMedicamento() {
         </View>
 
         <Card>
+          <FilaInfo icono="medical-outline" titulo="Presentación" valor={infoForma(med.forma).nombre} />
+          <View style={styles.separador} />
           <FilaInfo
             icono="calendar-outline"
             titulo="Periodo"
@@ -156,15 +158,7 @@ export default function DetalleMedicamento() {
 const styles = StyleSheet.create({
   contenido: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl * 2 },
   cabecera: { borderRadius: radius.xl, padding: spacing.xl, alignItems: 'center' },
-  cabeceraIcono: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
-    backgroundColor: colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.md,
-  },
+  cabeceraIcono: { marginBottom: spacing.md, borderWidth: 3, borderColor: colors.white },
   nombre: { color: colors.white, fontSize: 24, fontWeight: '800', textAlign: 'center' },
   dosis: { color: alpha('#FFFFFF', 0.9), fontSize: 15, marginTop: 2 },
   estado: { backgroundColor: alpha('#FFFFFF', 0.22), paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill, marginTop: spacing.md },

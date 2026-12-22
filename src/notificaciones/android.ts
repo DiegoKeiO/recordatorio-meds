@@ -88,6 +88,8 @@ function notificacion(id: string, datos: DatosAlarma, meds: Medicamento[], titul
       visibility: AndroidVisibility.PUBLIC,
       color: meds[0]?.color,
       style: { type: AndroidStyle.BIGTEXT, text: cuerpo }, // muestra todos los medicamentos
+      // Foto del medicamento (solo se envía si existe: la librería rechaza el campo vacío)
+      ...(meds.length === 1 && meds[0].foto ? { largeIcon: meds[0].foto } : {}),
       loopSound: true, // el sonido se repite hasta que se cancele la notificación
       ongoing: true, // no se puede descartar deslizando
       autoCancel: false,

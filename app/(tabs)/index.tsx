@@ -7,7 +7,8 @@ import { AvisoPermisos } from '../../src/components/AvisoPermisos';
 import { TarjetaMedicamento } from '../../src/components/TarjetaMedicamento';
 import { Boton, EstadoVacio } from '../../src/components/ui';
 import { eliminarMedicamento } from '../../src/data/db';
-import { capitalizar, desdeClave, formatoLargo, tiempoRestante } from '../../src/domain/fechas';
+import { resumir, tomasQueCuentan } from '../../src/domain/cumplimiento';
+import { aClave, capitalizar, desdeClave, formatoLargo, sumarDias, tiempoRestante } from '../../src/domain/fechas';
 import { claveToma, estadoTratamiento, proximasTomas, tomasDelDia } from '../../src/domain/horario';
 import type { Medicamento } from '../../src/domain/tipos';
 import { useAhora, useHoy } from '../../src/hooks/useHoy';
@@ -18,16 +19,21 @@ export default function Inicio() {
   const hoy = useHoy();
   const ahora = useAhora();
   const { meds, cargando } = useMedicamentos();
-  const tomadas = useTomasRegistradas(hoy, hoy);
-  const fechaHoy = desdeClave(hoy);
+  const tomadas = useTomasRegistradas(aClave(sumarDias(desdeClave(hoy), -6)), hoy);
+  const fechaHoy = useMemo(() => desdeClave(hoy), [hoy]);
 
   const ordenados = useMemo(() => {
     const peso = (m: Medicamento) => (estadoTratamiento(m, fechaHoy).tipo === 'finalizado' ? 1 : 0);
     return [...meds].sort((a, b) => peso(a) - peso(b));
-  }, [meds, hoy]);
+  }, [meds, fechaHoy]);
 
-  const tomasHoy = useMemo(() => tomasDelDia(meds, fechaHoy), [meds, hoy]);
+  const tomasHoy = useMemo(() => tomasDelDia(meds, fechaHoy), [meds, fechaHoy]);
   const hechasHoy = tomasHoy.filter((t) => tomadas.has(claveToma(t.medicamento.id, t.fecha, t.hora))).length;
+  const semana = useMemo(() => {
+    const base = desdeClave(hoy);
+    const tomas = Array.from({ length: 7 }, (_, i) => tomasQueCuentan(meds, sumarDias(base, -i))).flat();
+    return resumir(tomas, tomadas, ahora);
+  }, [meds, tomadas, ahora, hoy]);
   const proxima = useMemo(() => proximasTomas(meds, ahora, 8, 1)[0], [meds, ahora]);
 
   const confirmarEliminar = (m: Medicamento) =>
@@ -82,6 +88,17 @@ export default function Inicio() {
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.textSoft} />
           </Pressable>
+
+          {semana.porcentaje !== null ? (
+            <Pressable style={styles.cumplimiento} onPress={() => router.push('/historial')}>
+              <Ionicons name="stats-chart" size={18} color={colors.primary} />
+              <Text style={[font.small, { flex: 1 }]}>
+                Últimos 7 días: <Text style={{ fontWeight: '800', color: colors.text }}>{Math.round(semana.porcentaje * 100)}%</Text> de cumplimiento
+                {semana.omitidas ? ` · ${semana.omitidas} omitida${semana.omitidas > 1 ? 's' : ''}` : ''}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.textSoft} />
+            </Pressable>
+          ) : null}
 
           <Text style={[font.h2, { marginTop: spacing.xl, marginBottom: spacing.md }]}>
             Mis medicamentos <Text style={{ color: colors.textSoft }}>({meds.length})</Text>
@@ -166,6 +183,16 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     marginTop: spacing.md,
     ...shadow,
+  },
+  cumplimiento: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.primarySoft,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    marginTop: spacing.sm,
   },
   barra: { height: 8, backgroundColor: colors.primarySoft, borderRadius: 4, marginTop: spacing.sm, overflow: 'hidden' },
   barraRelleno: { height: '100%', backgroundColor: colors.success, borderRadius: 4 },

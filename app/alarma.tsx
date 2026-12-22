@@ -9,6 +9,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, Easing, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { IconoMedicamento } from '../src/components/IconoMedicamento';
 import { Boton } from '../src/components/ui';
 import { leerAjustes, obtenerMedicamento } from '../src/data/db';
 import { AJUSTES_POR_DEFECTO, type Ajustes } from '../src/domain/ajustes';
@@ -116,9 +117,7 @@ export default function Alarma() {
         <ScrollView style={styles.lista} contentContainerStyle={{ gap: spacing.md, paddingVertical: spacing.lg }}>
           {meds.map((m) => (
             <View key={m.id} style={styles.tarjeta}>
-              <View style={[styles.tarjetaIcono, { backgroundColor: m.color }]}>
-                <Ionicons name="medkit" size={22} color={colors.white} />
-              </View>
+              <IconoMedicamento med={m} tamano={m.foto ? 72 : 48} fondo={m.color} colorIcono={colors.white} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.tarjetaNombre}>{m.nombre}</Text>
                 {m.dosis ? <Text style={styles.tarjetaTexto}>{m.dosis}</Text> : null}
@@ -131,9 +130,13 @@ export default function Alarma() {
         <>
           <View style={styles.centro}>
             <Animated.View style={[styles.onda, { transform: [{ scale: escala }], opacity: opacidad }]} />
-            <View style={styles.icono}>
-              <Ionicons name="medkit" size={56} color={colors.primary} />
-            </View>
+            {meds[0] ? (
+              <IconoMedicamento med={meds[0]} tamano={meds[0].foto ? 180 : 120} fondo={colors.white} colorIcono={meds[0].color} style={styles.iconoMed} />
+            ) : (
+              <View style={styles.icono}>
+                <Ionicons name="medkit" size={56} color={colors.primary} />
+              </View>
+            )}
           </View>
           <View style={styles.info}>
             <Text style={styles.nombre}>{meds[0]?.nombre ?? (esPrueba ? 'Prueba' : 'Tu medicamento')}</Text>
@@ -200,7 +203,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     padding: spacing.lg,
   },
-  tarjetaIcono: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  iconoMed: { borderWidth: 4, borderColor: colors.white },
   tarjetaNombre: { color: colors.white, fontSize: 22, fontWeight: '800' },
   tarjetaTexto: { color: alpha('#FFFFFF', 0.9), fontSize: 16, marginTop: 2 },
   tarjetaNota: { color: alpha('#FFFFFF', 0.8), fontSize: 14, marginTop: 4 },

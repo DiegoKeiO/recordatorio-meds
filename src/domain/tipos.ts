@@ -1,3 +1,5 @@
+import type { Forma } from './formas';
+
 export type Medicamento = {
   id: number;
   nombre: string;
@@ -13,6 +15,10 @@ export type Medicamento = {
   horarios: string[];
   notas: string;
   color: string;
+  /** Presentación: pastilla, jarabe, gotas... */
+  forma: Forma;
+  /** Ruta local de la foto de la caja o pastilla (opcional). */
+  foto: string | null;
   creadoEn: string;
 };
 
@@ -26,4 +32,10 @@ export type Toma = {
   cuando: Date;
 };
 
-export type EstadoToma = 'tomada' | 'pendiente' | 'pasada';
+/**
+ * tomada: registrada por el usuario.
+ * pendiente: todavía no llega la hora.
+ * pasada: ya pasó la hora hace poco, aún se puede tomar.
+ * omitida: pasó más de una hora y no se registró.
+ */
+export type EstadoToma = 'tomada' | 'pendiente' | 'pasada' | 'omitida';

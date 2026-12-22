@@ -10,7 +10,8 @@ import { desmarcarToma, registrarToma } from '../../src/data/db';
 import {
   aClave, capitalizar, desdeClave, DIAS_CORTOS, formatoCorto, formatoLargo, hhmmAMinutos, inicioSemana, MESES, sumarDias,
 } from '../../src/domain/fechas';
-import { claveToma, tomasDelDia } from '../../src/domain/horario';
+import { estadoDelDia, estadoDeToma, type EstadoDia } from '../../src/domain/cumplimiento';
+import { tomasDelDia } from '../../src/domain/horario';
 import type { EstadoToma, Toma } from '../../src/domain/tipos';
 import { useAhora, useHoy } from '../../src/hooks/useHoy';
 import { useMedicamentos, useTomasRegistradas } from '../../src/hooks/useMedicamentos';
@@ -26,6 +27,66 @@ LocaleConfig.locales.es = {
 LocaleConfig.defaultLocale = 'es';
 
 type Vista = 'semana' | 'mes';
+
+const COLOR_DIA: Partial<Record<EstadoDia, string>> = {
+  completo: colors.success,
+  parcial: colors.warning,
+  omitido: colors.danger,
+};
+
+type MarcaDia = { dots?: { key: string; color: string }[]; estado?: EstadoDia; selected?: boolean };
+
+/** Celda del calendario mensual: número del día coloreado según el cumplimiento + puntos por medicamento. */
+function DiaMes({ date, state, marking, onPress }: { date?: { dateString: string; day: number }; state?: string; marking?: MarcaDia; onPress?: (d: any) => void }) {
+  if (!date) return <View style={styles.diaMes} />;
+  const colorEstado = marking?.estado ? COLOR_DIA[marking.estado] : undefined;
+  const esHoy = state === 'today';
+  const fuera = state === 'disabled';
+  return (
+    <Pressable onPress={() => onPress?.(date)} style={styles.diaMes}>
+      <View
+        style={[
+          styles.diaMesCirculo,
+          colorEstado && { backgroundColor: alpha(colorEstado, 0.16) },
+          esHoy && { borderWidth: 2, borderColor: colors.primary },
+          marking?.selected && { backgroundColor: colors.primary },
+        ]}>
+        <Text
+          style={[
+            styles.diaMesTexto,
+            fuera && { color: colors.border },
+            colorEstado && { color: colorEstado },
+            esHoy && { color: colors.primary },
+            marking?.selected && { color: colors.white },
+          ]}>
+          {date.day}
+        </Text>
+      </View>
+      <View style={styles.diaMesPuntos}>
+        {(marking?.dots ?? []).slice(0, 4).map((d) => (
+          <View key={d.key} style={[styles.punto, { backgroundColor: d.color }]} />
+        ))}
+      </View>
+    </Pressable>
+  );
+}
+
+function Leyenda() {
+  return (
+    <View style={styles.leyenda}>
+      {[
+        { c: colors.success, t: 'Todo tomado' },
+        { c: colors.warning, t: 'Parcial' },
+        { c: colors.danger, t: 'Omitido' },
+      ].map((l) => (
+        <View key={l.t} style={styles.leyendaItem}>
+          <View style={[styles.punto, { backgroundColor: l.c, width: 8, height: 8, borderRadius: 4 }]} />
+          <Text style={styles.leyendaTexto}>{l.t}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
 
 export default function CalendarioPantalla() {
   const hoy = useHoy();
@@ -80,7 +141,7 @@ export default function CalendarioPantalla() {
 
   // ---- Marcas del calendario mensual ----
   const marcas = useMemo(() => {
-    const res: Record<string, any> = {};
+    const res: Record<string, MarcaDia> = {};
     const d0 = desdeClave(mes);
     const ultimo = new Date(d0.getFullYear(), d0.getMonth() + 1, 0).getDate();
     for (let i = 0; i < ultimo; i++) {
@@ -88,17 +149,23 @@ export default function CalendarioPantalla() {
       const tomas = tomasDelDia(meds, dia);
       if (!tomas.length) continue;
       const colores = Array.from(new Set(tomas.map((t) => t.medicamento.color))).slice(0, 4);
-      res[aClave(dia)] = { dots: colores.map((c, k) => ({ key: `${c}-${k}`, color: c, selectedDotColor: colors.white })) };
+      res[aClave(dia)] = {
+        dots: colores.map((c, k) => ({ key: `${c}-${k}`, color: c })),
+        estado: estadoDelDia(meds, dia, tomadas, ahora),
+      };
     }
-    res[seleccion] = { ...(res[seleccion] ?? {}), selected: true, selectedColor: colors.primary };
+    res[seleccion] = { ...(res[seleccion] ?? {}), selected: true };
     return res;
-  }, [mes, meds, seleccion]);
+  }, [mes, meds, seleccion, tomadas, ahora]);
 
   // ---- Agenda del día seleccionado ----
   const diaSel = desdeClave(seleccion);
   const agenda = useMemo(() => tomasDelDia(meds, desdeClave(seleccion)), [meds, seleccion]);
-  const estadoDe = (t: Toma): EstadoToma =>
-    tomadas.has(claveToma(t.medicamento.id, t.fecha, t.hora)) ? 'tomada' : t.cuando < ahora ? 'pasada' : 'pendiente';
+  const estadoDe = (t: Toma): EstadoToma => {
+    const e = estadoDeToma(t, tomadas, ahora);
+    // Tomas anteriores a registrar el medicamento no se cuentan como omitidas
+    return e === 'omitida' && t.cuando.getTime() < Date.parse(t.medicamento.creadoEn) ? 'pasada' : e;
+  };
   const alternar = (t: Toma) => {
     const e = estadoDe(t);
     if (e === 'tomada') desmarcarToma(t.medicamento.id, t.fecha, t.hora);
@@ -145,11 +212,26 @@ export default function CalendarioPantalla() {
                 const clave = aClave(d);
                 const esHoy = clave === hoy;
                 const sel = clave === seleccion;
+                const colorEstado = COLOR_DIA[estadoDelDia(meds, d, tomadas, ahora)];
                 return (
                   <Pressable key={clave} style={styles.colDia} onPress={() => seleccionar(clave)}>
                     <Text style={[styles.diaNombre, esHoy && { color: colors.primary }]}>{DIAS_CORTOS[d.getDay()]}</Text>
-                    <View style={[styles.diaNumero, esHoy && styles.diaHoy, sel && styles.diaSel]}>
-                      <Text style={[styles.diaNumeroTexto, esHoy && { color: colors.primary }, sel && { color: colors.white }]}>{d.getDate()}</Text>
+                    <View
+                      style={[
+                        styles.diaNumero,
+                        colorEstado && { backgroundColor: alpha(colorEstado, 0.16) },
+                        esHoy && styles.diaHoy,
+                        sel && styles.diaSel,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.diaNumeroTexto,
+                          colorEstado && { color: colorEstado },
+                          esHoy && { color: colors.primary },
+                          sel && { color: colors.white },
+                        ]}>
+                        {d.getDate()}
+                      </Text>
                     </View>
                   </Pressable>
                 );
@@ -169,12 +251,18 @@ export default function CalendarioPantalla() {
                     return (
                       <Pressable key={clave} style={[styles.colDia, styles.celda, clave === seleccion && styles.celdaSel]} onPress={() => seleccionar(clave)}>
                         {aqui.slice(0, 3).map((t) => {
-                          const hecha = tomadas.has(claveToma(t.medicamento.id, t.fecha, t.hora));
+                          const e = estadoDe(t);
                           return (
                             <View
                               key={t.medicamento.id}
-                              style={[styles.pastilla, { backgroundColor: hecha ? alpha(t.medicamento.color, 0.3) : t.medicamento.color }]}>
-                              <Text style={styles.pastillaTexto}>{hecha ? '✓' : t.medicamento.nombre.charAt(0).toUpperCase()}</Text>
+                              style={[
+                                styles.pastilla,
+                                { backgroundColor: e === 'tomada' ? alpha(t.medicamento.color, 0.3) : t.medicamento.color },
+                                e === 'omitida' && { backgroundColor: colors.dangerSoft, borderWidth: 1, borderColor: colors.danger },
+                              ]}>
+                              <Text style={[styles.pastillaTexto, e === 'omitida' && { color: colors.danger }]}>
+                                {e === 'tomada' ? '✓' : e === 'omitida' ? '✕' : t.medicamento.nombre.charAt(0).toUpperCase()}
+                              </Text>
                             </View>
                           );
                         })}
@@ -185,6 +273,7 @@ export default function CalendarioPantalla() {
                 </View>
               ))
             )}
+            <Leyenda />
           </View>
         ) : (
           <View style={[styles.tarjeta, { paddingHorizontal: spacing.sm }]}>
@@ -192,8 +281,8 @@ export default function CalendarioPantalla() {
               key={reinicioMes}
               current={mes}
               firstDay={1}
-              markingType="multi-dot"
-              markedDates={marcas}
+              markedDates={marcas as any}
+              dayComponent={DiaMes as any}
               onDayPress={(d) => setSeleccion(d.dateString)}
               onMonthChange={(m) => setMes(m.dateString.slice(0, 8) + '01')}
               enableSwipeMonths
@@ -215,6 +304,7 @@ export default function CalendarioPantalla() {
                 textDisabledColor: colors.border,
               }}
             />
+            <Leyenda />
           </View>
         )}
 
@@ -282,7 +372,15 @@ const styles = StyleSheet.create({
   colDia: { flex: 1, alignItems: 'center' },
   diaNombre: { fontSize: 11, fontWeight: '700', color: colors.textSoft },
   diaNumero: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: spacing.sm },
-  diaHoy: { backgroundColor: colors.primarySoft },
+  diaHoy: { borderWidth: 2, borderColor: colors.primary },
+  diaMes: { alignItems: 'center', width: 40, paddingVertical: 2 },
+  diaMesCirculo: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  diaMesTexto: { fontSize: 15, fontWeight: '600', color: colors.text },
+  diaMesPuntos: { flexDirection: 'row', gap: 2, height: 6, marginTop: 2 },
+  punto: { width: 5, height: 5, borderRadius: 3 },
+  leyenda: { flexDirection: 'row', justifyContent: 'center', gap: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xs },
+  leyendaItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  leyendaTexto: { fontSize: 12, color: colors.textMuted },
   diaSel: { backgroundColor: colors.primary },
   diaNumeroTexto: { fontSize: 15, fontWeight: '700', color: colors.text },
   celda: { alignSelf: 'stretch', justifyContent: 'center', gap: 2, paddingVertical: 4 },

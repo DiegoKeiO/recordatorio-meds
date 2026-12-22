@@ -18,8 +18,12 @@ export function FilaToma({
   ultima?: boolean;
 }) {
   const m = toma.medicamento;
-  const icono = estado === 'tomada' ? 'checkmark-circle' : estado === 'pasada' ? 'alert-circle-outline' : 'ellipse-outline';
-  const colorIcono = estado === 'tomada' ? colors.success : estado === 'pasada' ? colors.warning : colors.textSoft;
+  const icono = { tomada: 'checkmark-circle', pasada: 'alert-circle-outline', omitida: 'close-circle', pendiente: 'ellipse-outline' }[estado] as
+    | 'checkmark-circle'
+    | 'alert-circle-outline'
+    | 'close-circle'
+    | 'ellipse-outline';
+  const colorIcono = { tomada: colors.success, pasada: colors.warning, omitida: colors.danger, pendiente: colors.textSoft }[estado];
   return (
     <View style={styles.fila}>
       <View style={styles.columnaHora}>
@@ -32,6 +36,7 @@ export function FilaToma({
             {m.nombre}
           </Text>
           <Text style={font.small} numberOfLines={2}>
+            {estado === 'omitida' ? 'No registrada · ' : ''}
             {[m.dosis, m.notas].filter(Boolean).join(' · ') || 'Sin indicaciones'}
           </Text>
         </View>

@@ -2,7 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { estadoTratamiento, resumenDias } from '../domain/horario';
 import type { Medicamento } from '../domain/tipos';
-import { alpha, colors, font, radius, shadow, spacing } from '../theme';
+import { colors, font, radius, shadow, spacing } from '../theme';
+import { IconoMedicamento } from './IconoMedicamento';
 import { BotonIcono, Etiqueta } from './ui';
 
 const COLOR_ESTADO = {
@@ -30,9 +31,7 @@ export function TarjetaMedicamento({
   return (
     <Pressable onPress={onVer} style={({ pressed }) => [styles.tarjeta, finalizado && { opacity: 0.65 }, pressed && { opacity: 0.9 }]}>
       <View style={[styles.franja, { backgroundColor: med.color }]} />
-      <View style={[styles.icono, { backgroundColor: alpha(med.color, 0.12) }]}>
-        <Ionicons name="medkit" size={22} color={med.color} />
-      </View>
+      <IconoMedicamento med={med} tamano={48} />
 
       <View style={styles.cuerpo}>
         <Text style={font.h3} numberOfLines={1}>
@@ -82,7 +81,6 @@ const styles = StyleSheet.create({
     ...shadow,
   },
   franja: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 5 },
-  icono: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   cuerpo: { flex: 1, minWidth: 0 },
   linea: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
   lineaTexto: { fontSize: 13, color: colors.textMuted, flexShrink: 1 },

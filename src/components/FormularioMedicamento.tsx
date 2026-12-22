@@ -1,9 +1,13 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { aClave, desdeClave, formatoCorto, formatoLargo, hoyClave, sumarDias, capitalizar } from '../domain/fechas';
 import { generarHorarios, ordenarHorarios } from '../domain/horario';
+import { guardarFoto } from '../data/fotos';
+import { FORMAS, infoForma } from '../domain/formas';
 import type { MedicamentoInput } from '../domain/tipos';
 import { MED_COLORS, colors, font, radius, shadow, spacing } from '../theme';
 import { useSelectorFechaHora } from './SelectorFechaHora';
@@ -26,6 +30,8 @@ export const valoresIniciales = (): MedicamentoInput => ({
   horarios: ['08:00'],
   notas: '',
   color: MED_COLORS[0],
+  forma: 'pastilla',
+  foto: null,
 });
 
 type Errores = Partial<Record<'nombre' | 'duracion' | 'dias' | 'horarios', string>>;
@@ -81,6 +87,19 @@ export function FormularioMedicamento({
     set('notas', m.notas.trim() ? `${m.notas.trim()}. ${n}` : n);
   };
 
+  const elegirFoto = async (origen: 'camara' | 'galeria') => {
+    const opciones: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.6 };
+    if (origen === 'camara') {
+      const permiso = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permiso.granted) {
+        Alert.alert('Sin permiso de cámara', 'Activa el permiso de cámara para la app en los ajustes del teléfono.');
+        return;
+      }
+    }
+    const r = origen === 'camara' ? await ImagePicker.launchCameraAsync(opciones) : await ImagePicker.launchImageLibraryAsync(opciones);
+    if (!r.canceled && r.assets[0]) set('foto', r.assets[0].uri);
+  };
+
   const guardar = async () => {
     const e: Errores = {};
     if (!m.nombre.trim()) e.nombre = 'Escribe el nombre del medicamento.';
@@ -91,7 +110,8 @@ export function FormularioMedicamento({
     if (Object.keys(e).length) return;
     setGuardando(true);
     try {
-      await onGuardar({ ...m, duracionDias: duracion, horarios: ordenarHorarios(m.horarios) });
+      const foto = m.foto ? guardarFoto(m.foto) : null; // copia la foto a la carpeta de la app
+      await onGuardar({ ...m, foto, duracionDias: duracion, horarios: ordenarHorarios(m.horarios) });
     } finally {
       setGuardando(false);
     }
@@ -112,15 +132,65 @@ export function FormularioMedicamento({
               maxLength={60}
             />
           </Campo>
+          <Campo etiqueta="Presentación">
+            <View style={styles.formas}>
+              {FORMAS.map((f) => {
+                const activa = m.forma === f.id;
+                return (
+                  <Pressable
+                    key={f.id}
+                    onPress={() => set('forma', f.id)}
+                    style={[styles.forma, activa && { borderColor: m.color, backgroundColor: `${m.color}14` }]}>
+                    <MaterialCommunityIcons name={f.icono} size={24} color={activa ? m.color : colors.textMuted} />
+                    <Text style={[styles.formaTexto, activa && { color: m.color, fontWeight: '700' }]}>{f.nombre}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </Campo>
           <Campo etiqueta="Dosis">
             <TextInput
               style={styles.input}
               value={m.dosis}
               onChangeText={(t) => set('dosis', t)}
-              placeholder="Ej. 1 tableta de 500 mg"
+              placeholder={infoForma(m.forma).ejemploDosis}
               placeholderTextColor={colors.textSoft}
               maxLength={60}
             />
+          </Campo>
+          <Campo etiqueta="Foto de la caja o pastilla (opcional)">
+            {m.foto ? (
+              <View style={styles.fotoFila}>
+                <Image source={{ uri: m.foto }} style={styles.foto} contentFit="cover" />
+                <View style={{ flex: 1, gap: spacing.sm }}>
+                  <Boton
+                    titulo="Cambiar"
+                    icono="camera-outline"
+                    variante="secundario"
+                    onPress={() =>
+                      Alert.alert('Cambiar foto', undefined, [
+                        { text: 'Tomar foto', onPress: () => elegirFoto('camara') },
+                        { text: 'Elegir de la galería', onPress: () => elegirFoto('galeria') },
+                        { text: 'Cancelar', style: 'cancel' },
+                      ])
+                    }
+                  />
+                  <Boton titulo="Quitar" icono="trash-outline" variante="peligro" onPress={() => set('foto', null)} />
+                </View>
+              </View>
+            ) : (
+              <View style={styles.fotoBotones}>
+                <Pressable style={styles.fotoBoton} onPress={() => elegirFoto('camara')}>
+                  <Ionicons name="camera-outline" size={22} color={colors.primary} />
+                  <Text style={styles.fotoBotonTexto}>Tomar foto</Text>
+                </Pressable>
+                <Pressable style={styles.fotoBoton} onPress={() => elegirFoto('galeria')}>
+                  <Ionicons name="images-outline" size={22} color={colors.primary} />
+                  <Text style={styles.fotoBotonTexto}>Galería</Text>
+                </Pressable>
+              </View>
+            )}
+            <Text style={styles.ayuda}>Ayuda a reconocer el medicamento cuando suena la alarma.</Text>
           </Campo>
           <Campo etiqueta="Color">
             <View style={styles.colores}>
@@ -301,6 +371,34 @@ const styles = StyleSheet.create({
   error: { color: colors.danger, fontSize: 13, marginTop: 6 },
   ayuda: { fontSize: 13, color: colors.textMuted, marginTop: spacing.sm },
   colores: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  formas: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  forma: {
+    width: '23.5%',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceAlt,
+  },
+  formaTexto: { fontSize: 12, color: colors.textMuted },
+  fotoFila: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
+  foto: { width: 112, height: 112, borderRadius: radius.md, backgroundColor: colors.surfaceAlt },
+  fotoBotones: { flexDirection: 'row', gap: spacing.sm },
+  fotoBoton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: 14,
+  },
+  fotoBotonTexto: { color: colors.primary, fontWeight: '700' },
   color: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   colorActivo: { borderWidth: 3, borderColor: colors.white, ...shadow, elevation: 4 },
   selector: {

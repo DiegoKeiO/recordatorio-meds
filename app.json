@@ -67,7 +67,14 @@
       "@react-native-community/datetimepicker",
       "react-native-notify-kit",
       "./plugins/withPantallaBloqueo",
-      "expo-background-task"
+      "expo-background-task",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "La app usa tus fotos para mostrar la imagen de cada medicamento.",
+          "cameraPermission": "La app usa la cámara para fotografiar la caja o pastilla de cada medicamento."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
