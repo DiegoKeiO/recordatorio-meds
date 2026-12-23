@@ -108,7 +108,7 @@ export default function AjustesPantalla() {
           <ListaPermisos plataformaAndroid={esAndroid} />
         </Seccion>
 
-        <Text style={styles.version}>Recordatorio de medicamentos · versión {Constants.expoConfig?.version ?? '1.0.0'}</Text>
+        <Text style={styles.version}>Pastillero · versión {Constants.expoConfig?.version ?? '1.0.0'}</Text>
       </ScrollView>
     </SafeAreaView>
   );

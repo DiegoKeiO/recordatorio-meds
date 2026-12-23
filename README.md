@@ -1,4 +1,4 @@
-# Recordatorio de medicamentos
+# Pastillero — recordatorio de medicamentos
 
 App móvil (Expo + React Native) para registrar medicamentos, verlos en un calendario semanal/mensual y recibir una alarma a la hora de cada toma.
 
@@ -34,6 +34,21 @@ npx expo start --dev-client                          # luego abre la app instala
 ```
 
 Solo hay que volver a compilar si se agregan librerías nativas o se cambia `app.json`; los cambios en el código JS/TS se ven al instante.
+
+## Generar el APK (versión final, sin depender de la PC)
+
+```bash
+npx expo prebuild --clean --platform android
+cd android
+.\gradlew assembleRelease        # en PowerShell (en Linux/macOS: ./gradlew assembleRelease)
+```
+
+El APK queda en `android/app/build/outputs/apk/release/app-release.apk`. Se puede copiar al celular e instalar directamente.
+
+Notas:
+- Está firmado con la clave de depuración: sirve para uso personal o para compartirlo con familia, pero no para publicarlo en Google Play (para eso se necesita una clave propia; con `eas build --profile preview --platform android` EAS la crea y guarda automáticamente).
+- Instalar el APK reemplaza la versión de desarrollo (mismo paquete). Para seguir desarrollando, vuelve a ejecutar `npx expo run:android`.
+- Para una nueva versión, sube `version` y `android.versionCode` en `app.json`.
 
 ## Estructura
 
